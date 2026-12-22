@@ -1,0 +1,81 @@
+@import 'tailwindcss';
+@import '@fontsource-variable/geist';
+
+/* Shade card: every color in the app comes from here. */
+@theme {
+  --font-sans: 'Geist Variable', system-ui, sans-serif;
+
+  --color-*: initial;
+  --color-white: #ffffff;
+
+  /* Floodlight: the pale blue-white used for main actions. */
+  --color-primary-100: #f1f5f9;
+  --color-primary-500: #dce4ec;
+  --color-primary-600: #c3cfdb;
+  --color-primary-700: #a9b8c7;
+
+  /* Night: teal-black surfaces and text. */
+  --color-neutral-100: #e6ebee;
+  --color-neutral-300: #b9c4ca;
+  --color-neutral-400: #94a2aa;
+  --color-neutral-700: #2c383f;
+  --color-neutral-800: #1a2429;
+  --color-neutral-900: #10181c;
+  --color-neutral-950: #080d10;
+
+  --color-error-200: #fecaca;
+  --color-error-900: #58191a;
+
+  --animate-flight: flight 14s ease-in-out infinite alternate;
+  --animate-spin-ball: spin 5s linear infinite;
+}
+
+@layer base {
+  body {
+    @apply bg-neutral-950 font-sans text-white antialiased;
+  }
+  :focus-visible {
+    @apply outline-2 outline-offset-2 outline-white;
+  }
+  button {
+    @apply cursor-pointer;
+  }
+}
+
+@layer components {
+  .button {
+    @apply min-h-12 rounded-lg px-3 font-medium sm:px-6 transition-colors disabled:cursor-wait;
+  }
+  .button-main {
+    @apply bg-primary-500 text-neutral-950 hover:bg-primary-600 active:bg-primary-700 disabled:bg-neutral-400;
+  }
+  .button-quiet {
+    @apply bg-neutral-900/85 text-white hover:bg-neutral-800 active:bg-neutral-700;
+  }
+  .header-button {
+    @apply -mr-3 min-h-11 shrink-0 rounded-lg px-3 text-sm font-medium hover:bg-neutral-900/60;
+  }
+  .card {
+    @apply rounded-lg border border-white/10 bg-neutral-900/80 p-4 backdrop-blur-md;
+  }
+}
+
+/* The ball drifts slowly, like a high catch seen from far away. */
+@keyframes flight {
+  from {
+    transform: translate(-9vw, 5vh);
+  }
+  45% {
+    transform: translate(0, -2vh);
+  }
+  to {
+    transform: translate(8vw, 4vh);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * {
+    animation: none !important;
+    transition: none !important;
+  }
+}
