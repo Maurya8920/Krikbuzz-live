@@ -13,6 +13,7 @@
   --color-primary-500: #dce4ec;
   --color-primary-600: #c3cfdb;
   --color-primary-700: #a9b8c7;
+  --color-primary-900: #37617f;
 
   /* Night: teal-black surfaces and text. */
   --color-neutral-100: #e6ebee;
@@ -28,6 +29,7 @@
 
   --animate-flight: flight 14s ease-in-out infinite alternate;
   --animate-spin-ball: spin 5s linear infinite;
+  --animate-arrive: arrive 300ms ease-out;
 }
 
 @layer base {
@@ -39,6 +41,9 @@
   }
   button {
     @apply cursor-pointer;
+  }
+  abbr {
+    @apply no-underline;
   }
 }
 
@@ -70,6 +75,13 @@
   }
   to {
     transform: translate(8vw, 4vh);
+  }
+}
+
+@keyframes arrive {
+  from {
+    opacity: 0;
+    transform: translateY(-8px);
   }
 }
 

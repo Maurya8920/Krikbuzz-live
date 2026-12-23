@@ -1,9 +1,16 @@
+interface Props {
+  showBall: boolean;
+  /** Darker, so a page full of numbers stays easy to read. */
+  dim: boolean;
+}
+
 /** Decorative background: the stadium at dusk and a tracked ball. */
-export default function Scene({ showBall }: { showBall: boolean }) {
+export default function Scene({ showBall, dim }: Props) {
   return (
     <div aria-hidden="true" className="fixed inset-0 -z-10 overflow-hidden">
       <img src="/stadium.webp" alt="" className="size-full object-cover" />
       <div className="absolute inset-0 bg-linear-to-t from-neutral-950 via-neutral-950/35 via-40% to-transparent" />
+      {dim && <div className="absolute inset-0 bg-neutral-950/60" />}
       {showBall && (
         <div className="absolute top-[38%] left-1/2 -translate-1/2 sm:top-[27%] sm:left-[56%]">
           <div className="animate-flight">

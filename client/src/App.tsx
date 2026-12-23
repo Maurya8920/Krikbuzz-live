@@ -1,12 +1,15 @@
 import { useState } from 'react';
 import { loadSession, saveSession, type Session } from './api';
 import AuthForm, { type AuthMode } from './components/AuthForm';
+import MatchCentre from './components/MatchCentre';
 import MatchList from './components/MatchList';
 import Scene from './components/Scene';
+import { useMatchRoute } from './useRoute';
 
 export default function App() {
   const [session, setSession] = useState<Session | null>(loadSession);
   const [authMode, setAuthMode] = useState<AuthMode | null>(null);
+  const matchId = useMatchRoute();
 
   function changeSession(next: Session | null) {
     saveSession(next);
@@ -16,10 +19,12 @@ export default function App() {
 
   return (
     <div className="flex min-h-dvh flex-col px-5 pb-8 sm:px-10 sm:pb-12 lg:px-16">
-      <Scene showBall={!authMode} />
+      <Scene showBall={!authMode && !matchId} dim={!!matchId && !authMode} />
 
       <header className="flex min-h-20 items-center justify-between gap-4">
-        <p className="text-lg font-semibold tracking-tight">Krikbuzz Live</p>
+        <a href="#/" onClick={() => setAuthMode(null)} className="text-lg font-semibold tracking-tight">
+          Krikbuzz Live
+        </a>
         {session ? (
           <div className="flex min-w-0 items-center gap-1">
             <span className="truncate text-sm">{session.user.name}</span>
@@ -27,10 +32,14 @@ export default function App() {
               Log out
             </button>
           </div>
+        ) : authMode ? (
+          <button type="button" onClick={() => setAuthMode(null)} className="header-button">
+            {matchId ? 'Back to match' : 'Back to matches'}
+          </button>
         ) : (
-          authMode && (
-            <button type="button" onClick={() => setAuthMode(null)} className="header-button">
-              Back to matches
+          matchId && (
+            <button type="button" onClick={() => setAuthMode('login')} className="header-button">
+              Log in
             </button>
           )
         )}
@@ -39,6 +48,10 @@ export default function App() {
       {authMode ? (
         <main className="flex flex-1 items-center justify-center py-6">
           <AuthForm mode={authMode} onModeChange={setAuthMode} onDone={changeSession} />
+        </main>
+      ) : matchId ? (
+        <main className="mx-auto w-full max-w-6xl flex-1">
+          <MatchCentre key={matchId} matchId={matchId} />
         </main>
       ) : (
         <main className="flex flex-1 flex-col justify-between gap-48">

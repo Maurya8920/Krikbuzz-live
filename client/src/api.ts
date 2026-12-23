@@ -13,6 +13,9 @@ export interface Match {
   teamA: string;
   teamB: string;
   status: 'upcoming' | 'live' | 'completed';
+  runId: number;
+  /** The live feed starts after this seq, so it holds the whole current match. */
+  runSince: number;
 }
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
