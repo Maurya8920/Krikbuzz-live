@@ -1,9 +1,26 @@
 # Krikbuzz Live
 
 A live cricket match centre with AI. Full requirements: [SPEC.md](SPEC.md).
+How it works: [ARCHITECTURE.md](ARCHITECTURE.md).
 
-**Status: Day 1 of 5.** Database, signup and login, fan and admin roles, match list.
-The live simulator, WebSocket, predictions, chat and AI are not built yet.
+## Feature status
+
+| Feature | Status |
+|---|---|
+| M1 Auth and roles | Done |
+| M2 Live feed and scorecard | Done |
+| M3 Realtime and reconnect replay | Done |
+| M4 Predictions and leaderboard | Not started |
+| M5 Fan chat | Not started |
+| M6 AI commentary and "Ask the match" | Not started |
+| M7 Mobile UI, loading and error states | Done for the pages built so far |
+
+## AI usage log
+
+| Day | What AI did | What I did |
+|---|---|---|
+| 1 | Claude wrote the code, tests, UI and docs from the problem statement | Chose the UI style from a reference, set up Node, Neon (main and test branches) and GitHub, fixed environment problems, ran the migration, seed and tests |
+| 2 | Claude wrote the simulator, WebSocket feed, scorecard, live UI, tests and docs | Added the update to the project, ran the migration, checked login and the live match in the browser |
 
 ## Run it on your computer
 
@@ -18,9 +35,10 @@ You need Node.js 22 or newer and a [Neon](https://neon.com) Postgres database.
 
 | Command | What it does |
 |---|---|
-| `npm test` | Runs the API tests on `TEST_DATABASE_URL` |
+| `npm test` | Runs the tests on `TEST_DATABASE_URL` |
 | `npm run build` | Builds the website and the server |
 | `npm start` | Runs the built app on one port (4000) |
+| `npm run loadtest -- <url>` | 50 fans watch a running server, then a reconnect test |
 
 ## API
 
@@ -31,29 +49,24 @@ You need Node.js 22 or newer and a [Neon](https://neon.com) Postgres database.
 | `POST /api/auth/login` | Anyone | `{ token, user }` |
 | `GET /api/matches` | Anyone | `{ matches }` |
 | `GET /api/matches/:id/balls?since=<seq>` | Anyone | `{ balls }` after `seq`, in order |
-| `POST /api/matches/:id/simulate` | Admin | 501 until Day 2 |
+| `GET /api/matches/:id/scorecard` | Anyone | Full scorecard of the current run |
+| `POST /api/matches/:id/simulate` | Admin | Bowls the next ball at once: `{ ball }` |
+| WebSocket `/ws?matchId=<id>&since=<seq>` | Anyone | Missed balls first, then live balls |
 
-Errors look like `{ "error": "message" }`.
+Errors look like `{ "error": "message" }`. Without `since`, the WebSocket sends live balls only.
 
 ## Folders
 
 ```
 server/migrations   Database tables (SQL)
-server/src          Express API
-server/test         API tests
+server/src          Express API, WebSocket hub, match simulator
+server/scripts      Load test
+server/test         Tests
 client/src          React website
 ```
 
-## Design choices
-
-- `seq` never resets for a match. The demo match loops, so each loop has its own
-  `run_id`. That lets a fan predict the same over again in the next loop.
-- The user's role is read from the database on every protected request, not from
-  the token, so removing an admin works immediately.
-- The database itself blocks repeated balls and double predictions.
-
-- The stadium image (`client/public/stadium.webp`) was generated for this project.
-  All colors live in one place: `client/src/index.css`.
+The stadium image (`client/public/stadium.webp`) was generated for this project. All
+colors live in one place: `client/src/index.css`.
 
 ## Deploy on Render
 
