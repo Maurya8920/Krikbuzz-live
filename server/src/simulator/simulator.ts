@@ -1,0 +1,217 @@
+import { randomInt } from 'node:crypto';
+import { BALL_COLUMNS, getBallsSince } from '../balls.js';
+import type { Db } from '../db.js';
+import { battingTeam, type Ball, type Delivery } from '../scorecard.js';
+import { generateMatch, SQUADS } from './engine.js';
+
+/** Under 3 seconds, so a slow database write still keeps "one ball every 3 seconds". */
+const BALL_INTERVAL_MS = 2_500;
+/** With nobody watching for this long, the match waits and the database can sleep. */
+const IDLE_AFTER_MS = 10 * 60_000;
+/** Older runs are deleted, so the free database never fills up. */
+const RUNS_TO_KEEP = 10;
+
+export interface SimulatorOptions {
+  db: Db;
+  matchId: string;
+  /** Called once for every new ball, in seq order, after it is saved. */
+  onBall: (ball: Ball) => void;
+  /** True while at least one fan is connected. */
+  hasViewers?: () => boolean;
+  /** These three are changed only in tests. */
+  intervalMs?: number;
+  idleAfterMs?: number;
+  createPlan?: (seed: number, runId: number) => Delivery[];
+}
+
+function defaultPlan(seed: number, runId: number): Delivery[] {
+  return generateMatch(seed, battingTeam(SQUADS, runId, 1), battingTeam(SQUADS, runId, 2));
+}
+
+interface Position {
+  runId: number;
+  plan: Delivery[];
+  /** Index in the plan of the next ball to bowl. */
+  next: number;
+  lastSeq: number;
+}
+
+/**
+ * Bowls one match forever. All state can be rebuilt from the database: the seed
+ * recreates the plan, and the number of stored balls says where to continue.
+ */
+export class Simulator {
+  private position: Position | null = null;
+  private published: number | null = null;
+  private timer: NodeJS.Timeout | undefined;
+  private running = false;
+  private lastActivity = 0;
+  private queue: Promise<unknown> = Promise.resolve();
+  private readonly createPlan: (seed: number, runId: number) => Delivery[];
+  private readonly intervalMs: number;
+  private readonly idleAfterMs: number;
+
+  constructor(private readonly options: SimulatorOptions) {
+    this.createPlan = options.createPlan ?? defaultPlan;
+    this.intervalMs = options.intervalMs ?? BALL_INTERVAL_MS;
+    this.idleAfterMs = options.idleAfterMs ?? IDLE_AFTER_MS;
+  }
+
+  start(): void {
+    this.running = true;
+    this.touch();
+  }
+
+  async stop(): Promise<void> {
+    this.running = false;
+    clearTimeout(this.timer);
+    this.timer = undefined;
+    await this.queue;
+  }
+
+  /** Someone is watching. Wakes the match if it was waiting. */
+  touch(): void {
+    this.lastActivity = Date.now();
+    if (this.running && !this.timer) {
+      // Another server may have bowled while we waited, so read the database again.
+      this.position = null;
+      this.schedule(0);
+    }
+  }
+
+  /** Bowls the next ball now. Calls run one after another, never together. */
+  bowl(): Promise<Ball> {
+    const result = this.queue.then(() => this.bowlNext());
+    this.queue = result.catch(() => {});
+    return result;
+  }
+
+  private schedule(delay: number): void {
+    this.timer = setTimeout(async () => {
+      const startedAt = Date.now();
+      if (this.options.hasViewers?.()) this.lastActivity = startedAt;
+      if (startedAt - this.lastActivity > this.idleAfterMs) {
+        this.timer = undefined;
+        return;
+      }
+      try {
+        await this.bowl();
+      } catch (err) {
+        console.error('Simulator will retry:', (err as Error).message);
+      }
+      if (this.running) this.schedule(Math.max(0, this.intervalMs - (Date.now() - startedAt)));
+    }, delay);
+  }
+
+  private async bowlNext(): Promise<Ball> {
+    try {
+      let position = this.position ?? (await this.load());
+      if (position.next >= position.plan.length) {
+        position = await this.startRun(position.runId + 1, position.lastSeq);
+      }
+      const ball = await this.save(position);
+      this.position = { ...position, next: position.next + 1, lastSeq: ball.seq };
+      this.publish(ball);
+      return ball;
+    } catch (err) {
+      this.position = null;
+      // 23505: another server already saved this ball or run. Its ball is the real one.
+      if ((err as { code?: string }).code === '23505') {
+        const latest = await this.catchUp();
+        if (latest) return latest;
+      }
+      throw err;
+    }
+  }
+
+  private publish(ball: Ball): void {
+    this.published = ball.seq;
+    this.options.onBall(ball);
+  }
+
+  /** Publishes balls that another server saved. */
+  private async catchUp(): Promise<Ball | undefined> {
+    if (this.published === null) return undefined;
+    const missed = await getBallsSince(this.options.db, this.options.matchId, this.published);
+    for (const ball of missed) this.publish(ball);
+    return missed.at(-1);
+  }
+
+  private async load(): Promise<Position> {
+    const { db, matchId } = this.options;
+    const { rows } = await db.query<{ runId: number; seed: number | null; stored: number; lastSeq: number }>(
+      `SELECT m.current_run_id AS "runId", r.seed,
+              (SELECT count(*)::int FROM balls WHERE match_id = m.id AND run_id = m.current_run_id) AS stored,
+              (SELECT COALESCE(max(seq), 0) FROM balls WHERE match_id = m.id) AS "lastSeq"
+       FROM matches m LEFT JOIN match_runs r ON r.match_id = m.id AND r.run_id = m.current_run_id
+       WHERE m.id = $1`,
+      [matchId],
+    );
+    const row = rows[0];
+    if (!row) throw new Error(`Match "${matchId}" does not exist. Run "npm run seed".`);
+
+    if (this.published === null) this.published = row.lastSeq;
+    else await this.catchUp();
+
+    if (row.seed === null) {
+      // First start ever. Run 1 is free unless it already has balls.
+      return this.startRun(row.stored === 0 ? row.runId : row.runId + 1, row.lastSeq);
+    }
+    const plan = this.createPlan(row.seed, row.runId);
+    if (!(await this.matchesPlan(plan, row.runId, row.stored))) {
+      // The match rules changed in a new version. Do not mix two matches in one run.
+      return this.startRun(row.runId + 1, row.lastSeq);
+    }
+    return { runId: row.runId, plan, next: row.stored, lastSeq: row.lastSeq };
+  }
+
+  private async matchesPlan(plan: Delivery[], runId: number, stored: number): Promise<boolean> {
+    if (stored === 0) return true;
+    const expected = plan[stored - 1];
+    const { rows } = await this.options.db.query<Ball>(
+      `SELECT ${BALL_COLUMNS} FROM balls WHERE match_id = $1 AND run_id = $2 ORDER BY seq DESC LIMIT 1`,
+      [this.options.matchId, runId],
+    );
+    const last = rows[0];
+    if (!expected || !last) return false;
+    return (Object.keys(expected) as (keyof Delivery)[]).every((key) => expected[key] === last[key]);
+  }
+
+  private async startRun(runId: number, lastSeq: number): Promise<Position> {
+    const { db, matchId } = this.options;
+    const seed = randomInt(2 ** 31 - 1);
+    const client = await db.connect();
+    try {
+      await client.query('BEGIN');
+      await client.query('INSERT INTO match_runs (match_id, run_id, seed) VALUES ($1, $2, $3)', [
+        matchId, runId, seed,
+      ]);
+      await client.query('UPDATE matches SET current_run_id = $2 WHERE id = $1', [matchId, runId]);
+      await client.query('DELETE FROM balls WHERE match_id = $1 AND run_id <= $2', [
+        matchId, runId - RUNS_TO_KEEP,
+      ]);
+      await client.query('COMMIT');
+    } catch (err) {
+      await client.query('ROLLBACK').catch(() => {});
+      throw err;
+    } finally {
+      client.release();
+    }
+    return { runId, plan: this.createPlan(seed, runId), next: 0, lastSeq };
+  }
+
+  private async save({ runId, plan, next, lastSeq }: Position): Promise<Ball> {
+    const b = plan[next]!;
+    const { rows } = await this.options.db.query<Ball>(
+      `INSERT INTO balls (match_id, run_id, seq, innings, over, ball_in_over, batter, non_striker, bowler,
+                          runs_bat, extras, extra_type, is_legal, is_wicket, wicket_type, player_out)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)
+       RETURNING ${BALL_COLUMNS}`,
+      [
+        this.options.matchId, runId, lastSeq + 1, b.innings, b.over, b.ballInOver, b.batter, b.nonStriker,
+        b.bowler, b.runsBat, b.extras, b.extraType, b.isLegal, b.isWicket, b.wicketType, b.playerOut,
+      ],
+    );
+    return rows[0]!;
+  }
+}

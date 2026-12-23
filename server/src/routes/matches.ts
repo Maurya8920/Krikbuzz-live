@@ -1,8 +1,11 @@
 import { Router, type RequestHandler } from 'express';
 import { z } from 'zod';
+import { getBallsSince, getMatches, type Match } from '../balls.js';
 import type { Db } from '../db.js';
 import { HttpError } from '../errors.js';
 import { requireAdmin } from '../middleware/auth.js';
+import { buildScorecard } from '../scorecard.js';
+import type { Simulator } from '../simulator/simulator.js';
 
 const sinceSchema = z.coerce
   .number('since must be a number')
@@ -11,41 +14,39 @@ const sinceSchema = z.coerce
   .max(2_147_483_647, 'since is too large')
   .default(0);
 
-export function matchRoutes(db: Db, requireAuth: RequestHandler): Router {
+export function matchRoutes(db: Db, requireAuth: RequestHandler, simulators: Map<string, Simulator>): Router {
   const router = Router();
 
-  async function assertMatch(id: unknown): Promise<void> {
-    const { rowCount } = await db.query('SELECT 1 FROM matches WHERE id = $1', [id]);
-    if (!rowCount) throw new HttpError(404, 'Match not found');
+  async function findMatch(id: string): Promise<Match> {
+    const [match] = await getMatches(db, id);
+    if (!match) throw new HttpError(404, 'Match not found');
+    simulators.get(id)?.touch();
+    return match;
   }
 
   router.get('/', async (_req, res) => {
-    const { rows } = await db.query(
-      `SELECT id, team_a AS "teamA", team_b AS "teamB", status, current_run_id AS "runId"
-       FROM matches ORDER BY created_at, id`,
-    );
-    res.json({ matches: rows });
+    for (const simulator of simulators.values()) simulator.touch();
+    res.json({ matches: await getMatches(db) });
   });
 
   router.get('/:id/balls', async (req, res) => {
     const since = sinceSchema.parse(req.query.since);
-    await assertMatch(req.params.id);
-    const { rows } = await db.query(
-      `SELECT 'ball' AS type, seq, run_id AS "runId", innings, over, ball_in_over AS "ballInOver",
-              batter, non_striker AS "nonStriker", bowler, runs_bat AS "runsBat", extras,
-              extra_type AS "extraType", is_legal AS "isLegal", is_wicket AS "isWicket",
-              wicket_type AS "wicketType", player_out AS "playerOut", commentary,
-              created_at AS "createdAt"
-       FROM balls WHERE match_id = $1 AND seq > $2 ORDER BY seq`,
-      [req.params.id, since],
-    );
-    res.json({ balls: rows });
+    const match = await findMatch(req.params.id);
+    res.json({ balls: await getBallsSince(db, match.id, since) });
   });
 
-  // The simulator arrives on Day 2. Access control is already real.
+  router.get('/:id/scorecard', async (req, res) => {
+    const match = await findMatch(req.params.id);
+    const balls = (await getBallsSince(db, match.id, match.runSince)).filter((b) => b.runId === match.runId);
+    res.json({ match, lastSeq: balls.at(-1)?.seq ?? match.runSince, ...buildScorecard(balls) });
+  });
+
+  // The match runs by itself. An admin can use this to bowl the next ball at once.
   router.post('/:id/simulate', requireAuth, requireAdmin, async (req, res) => {
-    await assertMatch(req.params.id);
-    res.status(501).json({ error: 'The simulator is not built yet' });
+    const match = await findMatch(String(req.params.id));
+    const simulator = simulators.get(match.id);
+    if (!simulator) throw new HttpError(409, 'This match is not simulated');
+    res.json({ ball: await simulator.bowl() });
   });
 
   return router;

@@ -5,6 +5,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { createApp } from '../src/app.js';
 import { createPool, type Db } from '../src/db.js';
 import { runMigrations, seedDemoMatch } from '../src/migrations.js';
+import { Simulator } from '../src/simulator/simulator.js';
 
 const url = process.env.TEST_DATABASE_URL;
 if (!url) throw new Error('TEST_DATABASE_URL is missing. Set it in .env (use a separate database).');
@@ -23,7 +24,13 @@ beforeAll(async () => {
 beforeEach(async () => {
   await db.query('TRUNCATE users, matches, balls, predictions, chat_messages RESTART IDENTITY CASCADE');
   await seedDemoMatch(db);
-  app = createApp({ db, jwtSecret: 'test-secret-that-is-long-enough-123456' }); // fresh rate limits
+  const simulator = new Simulator({ db, matchId: 'demo', onBall: () => {} }); // not started
+  // A new app each time, so rate limits start fresh.
+  app = createApp({
+    db,
+    jwtSecret: 'test-secret-that-is-long-enough-123456',
+    simulators: new Map([['demo', simulator]]),
+  });
 });
 afterAll(async () => {
   await db?.end();
@@ -132,7 +139,7 @@ describe('matches', () => {
     const res = await request(app).get('/api/matches');
     expect(res.status).toBe(200);
     expect(res.body.matches).toEqual([
-      { id: 'demo', teamA: 'India', teamB: 'Australia', status: 'live', runId: 1 },
+      { id: 'demo', teamA: 'India', teamB: 'Australia', status: 'live', runId: 1, runSince: 0 },
     ]);
   });
 
@@ -152,6 +159,15 @@ describe('matches', () => {
     await expect(addBall(2, { extraType: 'wide', isLegal: true })).rejects.toThrow(/check/);
   });
 
+  it('returns a scorecard of the current run', async () => {
+    await addBall(1);
+    await addBall(2, { extraType: 'wide', isLegal: false });
+    const res = await request(app).get('/api/matches/demo/scorecard');
+    expect(res.status).toBe(200);
+    expect(res.body).toMatchObject({ lastSeq: 2, target: null, result: null });
+    expect(res.body.innings[0]).toMatchObject({ legalBalls: 1, overs: '0.1' });
+  });
+
   it('handles a bad since and an unknown match', async () => {
     expect((await request(app).get('/api/matches/demo/balls?since=abc')).status).toBe(400);
     expect((await request(app).get('/api/matches/nope/balls')).status).toBe(404);
@@ -164,11 +180,13 @@ describe('simulate access', () => {
     expect((await simulate('fake.token.here')).status).toBe(401);
   });
 
-  it('is 403 for a fan, 501 for an admin, and 403 again after demotion', async () => {
+  it('is 403 for a fan, bowls a ball for an admin, and is 403 again after demotion', async () => {
     const { token } = (await signup()).body;
     expect((await simulate(token)).status).toBe(403);
     await db.query("UPDATE users SET role = 'admin'");
-    expect((await simulate(token)).status).toBe(501);
+    const res = await simulate(token);
+    expect(res.status).toBe(200);
+    expect(res.body.ball).toMatchObject({ type: 'ball', seq: 1, innings: 1, over: 0, ballInOver: 1 });
     await db.query("UPDATE users SET role = 'fan'");
     expect((await simulate(token)).status).toBe(403);
   });

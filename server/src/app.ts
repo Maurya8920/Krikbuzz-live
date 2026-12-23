@@ -8,10 +8,18 @@ import { errorHandler, HttpError } from './errors.js';
 import { createRequireAuth } from './middleware/auth.js';
 import { authRoutes } from './routes/auth.js';
 import { matchRoutes } from './routes/matches.js';
+import type { Simulator } from './simulator/simulator.js';
 
 const CLIENT_DIR = fileURLToPath(new URL('../../client/dist', import.meta.url));
 
-export function createApp({ db, jwtSecret }: { db: Db; jwtSecret: string }): Express {
+interface AppOptions {
+  db: Db;
+  jwtSecret: string;
+  /** Match id -> the simulator that bowls it. */
+  simulators: Map<string, Simulator>;
+}
+
+export function createApp({ db, jwtSecret, simulators }: AppOptions): Express {
   const app = express();
   // Render puts one proxy in front of us. This gives rate limits the real user IP.
   app.set('trust proxy', 1);
@@ -22,7 +30,7 @@ export function createApp({ db, jwtSecret }: { db: Db; jwtSecret: string }): Exp
     res.json({ status: 'ok' });
   });
   app.use('/api/auth', authRoutes(db, jwtSecret));
-  app.use('/api/matches', matchRoutes(db, createRequireAuth(db, jwtSecret)));
+  app.use('/api/matches', matchRoutes(db, createRequireAuth(db, jwtSecret), simulators));
   app.use('/api', () => {
     throw new HttpError(404, 'Not found');
   });

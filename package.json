@@ -3,8 +3,13 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "engines": { "node": ">=22" },
-  "workspaces": ["server", "client"],
+  "engines": {
+    "node": ">=22"
+  },
+  "workspaces": [
+    "server",
+    "client"
+  ],
   "scripts": {
     "install:all": "npm install",
     "build": "npm run build -w client && npm run build -w server",
@@ -13,6 +18,7 @@
     "seed": "npm run seed -w server",
     "test": "npm run test -w server",
     "dev:server": "npm run dev -w server",
-    "dev:client": "npm run dev -w client"
+    "dev:client": "npm run dev -w client",
+    "loadtest": "npm run loadtest -w server --"
   }
 }
