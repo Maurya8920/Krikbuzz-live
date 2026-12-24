@@ -7,7 +7,7 @@ import { getBallsSince } from '../src/balls.js';
 import { createPool, type Db } from '../src/db.js';
 import { Hub } from '../src/hub.js';
 import { runMigrations, seedDemoMatch } from '../src/migrations.js';
-import type { Ball, Delivery } from '../src/scorecard.js';
+import { buildScorecard, type Ball, type Delivery } from '../src/scorecard.js';
 import { generateMatch, SQUADS } from '../src/simulator/engine.js';
 import { Simulator } from '../src/simulator/simulator.js';
 
@@ -107,6 +107,29 @@ describe('simulator', () => {
     expect(stored).toEqual(stored.map((_, i) => i + 1));
     expect(seen[0]).toEqual(stored);
     expect(seen[1]).toEqual(stored.slice(1, 1 + seen[1]!.length));
+  });
+
+  it('a server that starts while another one bowls joins the same run', async () => {
+    let bowling = true;
+    const busy = (async () => {
+      while (bowling) await simulator.bowl().catch(() => {});
+    })();
+    for (let i = 0; i < 8; i++) await newSimulator().bowl().catch(() => {});
+    bowling = false;
+    await busy;
+    const { rows } = await db.query('SELECT run_id FROM match_runs');
+    const balls = await getBallsSince(db, 'demo', 0);
+    // More than one run is right only if the first match was really finished.
+    const finished = buildScorecard(balls.filter((b) => b.runId === 1)).result !== null;
+    expect(rows.length === 1 || finished).toBe(true);
+  }, 60_000);
+
+  it('a server that missed the start of a new run stops bowling the old one', async () => {
+    await simulator.bowl();
+    await simulator.bowl();
+    await db.query("INSERT INTO match_runs (match_id, run_id, seed) VALUES ('demo', 2, 99)");
+    await db.query('UPDATE matches SET current_run_id = 2');
+    expect(await simulator.bowl()).toMatchObject({ runId: 2, seq: 3, innings: 1, over: 0, ballInOver: 1 });
   });
 
   it('reports the end of every over, also when the match ends early', async () => {

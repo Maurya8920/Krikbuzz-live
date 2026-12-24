@@ -31,6 +31,18 @@ function defaultPlan(seed: number, runId: number): Delivery[] {
   return generateMatch(seed, battingTeam(SQUADS, runId, 1), battingTeam(SQUADS, runId, 2));
 }
 
+/** Another server moved the match on, so our position is out of date. */
+class LostTurnError extends Error {}
+
+/** 23505 means the other server saved the same ball or started the same run first. */
+const lostTurn = (err: unknown): boolean =>
+  err instanceof LostTurnError || (err as { code?: string }).code === '23505';
+
+function sameDelivery(expected: Delivery | undefined, ball: Ball): boolean {
+  if (!expected) return false;
+  return (Object.keys(expected) as (keyof Delivery)[]).every((key) => expected[key] === ball[key]);
+}
+
 interface Position {
   runId: number;
   plan: Delivery[];
@@ -106,7 +118,7 @@ export class Simulator {
     }, delay);
   }
 
-  private async bowlNext(): Promise<Ball> {
+  private async bowlNext(retry = true): Promise<Ball> {
     try {
       let position = this.position ?? (await this.load());
       if (position.next >= position.plan.length) {
@@ -122,10 +134,10 @@ export class Simulator {
       return ball;
     } catch (err) {
       this.position = null;
-      // 23505: another server already saved this ball or run. Its ball is the real one.
-      if ((err as { code?: string }).code === '23505') {
+      if (lostTurn(err)) {
         const latest = await this.catchUp();
         if (latest) return latest;
+        if (retry) return this.bowlNext(false);
       }
       throw err;
     }
@@ -146,10 +158,21 @@ export class Simulator {
 
   private async load(): Promise<Position> {
     const { db, matchId } = this.options;
-    const { rows } = await db.query<{ runId: number; seed: number | null; stored: number; lastSeq: number }>(
+    // One statement, so all four values are from the same moment. With two queries,
+    // a ball saved in between by another server looked like a different match.
+    const { rows } = await db.query<{
+      runId: number;
+      seed: number | null;
+      stored: number;
+      lastSeq: number;
+      lastBall: Ball | null;
+    }>(
       `SELECT m.current_run_id AS "runId", r.seed,
               (SELECT count(*)::int FROM balls WHERE match_id = m.id AND run_id = m.current_run_id) AS stored,
-              (SELECT COALESCE(max(seq), 0) FROM balls WHERE match_id = m.id) AS "lastSeq"
+              (SELECT COALESCE(max(seq), 0) FROM balls WHERE match_id = m.id) AS "lastSeq",
+              (SELECT row_to_json(b) FROM (
+                 SELECT ${BALL_COLUMNS} FROM balls
+                 WHERE match_id = m.id AND run_id = m.current_run_id ORDER BY seq DESC LIMIT 1) b) AS "lastBall"
        FROM matches m LEFT JOIN match_runs r ON r.match_id = m.id AND r.run_id = m.current_run_id
        WHERE m.id = $1`,
       [matchId],
@@ -165,23 +188,11 @@ export class Simulator {
       return this.startRun(row.stored === 0 ? row.runId : row.runId + 1, row.lastSeq);
     }
     const plan = this.createPlan(row.seed, row.runId);
-    if (!(await this.matchesPlan(plan, row.runId, row.stored))) {
+    if (row.lastBall && !sameDelivery(plan[row.stored - 1], row.lastBall)) {
       // The match rules changed in a new version. Do not mix two matches in one run.
       return this.startRun(row.runId + 1, row.lastSeq);
     }
     return { runId: row.runId, plan, next: row.stored, lastSeq: row.lastSeq };
-  }
-
-  private async matchesPlan(plan: Delivery[], runId: number, stored: number): Promise<boolean> {
-    if (stored === 0) return true;
-    const expected = plan[stored - 1];
-    const { rows } = await this.options.db.query<Ball>(
-      `SELECT ${BALL_COLUMNS} FROM balls WHERE match_id = $1 AND run_id = $2 ORDER BY seq DESC LIMIT 1`,
-      [this.options.matchId, runId],
-    );
-    const last = rows[0];
-    if (!expected || !last) return false;
-    return (Object.keys(expected) as (keyof Delivery)[]).every((key) => expected[key] === last[key]);
   }
 
   private async startRun(runId: number, lastSeq: number): Promise<Position> {
@@ -207,18 +218,21 @@ export class Simulator {
     return { runId, plan: this.createPlan(seed, runId), next: 0, lastSeq };
   }
 
+  /** Saves the ball only if its run is still the current one. */
   private async save({ runId, plan, next, lastSeq }: Position): Promise<Ball> {
     const b = plan[next]!;
     const { rows } = await this.options.db.query<Ball>(
       `INSERT INTO balls (match_id, run_id, seq, innings, over, ball_in_over, batter, non_striker, bowler,
                           runs_bat, extras, extra_type, is_legal, is_wicket, wicket_type, player_out)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)
+       SELECT id, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16
+       FROM matches WHERE id = $1 AND current_run_id = $2 FOR SHARE
        RETURNING ${BALL_COLUMNS}`,
       [
         this.options.matchId, runId, lastSeq + 1, b.innings, b.over, b.ballInOver, b.batter, b.nonStriker,
         b.bowler, b.runsBat, b.extras, b.extraType, b.isLegal, b.isWicket, b.wicketType, b.playerOut,
       ],
     );
-    return rows[0]!;
+    if (!rows[0]) throw new LostTurnError();
+    return rows[0];
   }
 }
