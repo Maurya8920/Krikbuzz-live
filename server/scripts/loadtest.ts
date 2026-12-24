@@ -14,7 +14,10 @@ const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 function connect(since: number, onBall: (ball: Ball, at: number) => void): Promise<WebSocket> {
   const ws = new WebSocket(`${base.replace(/^http/, 'ws')}/ws?matchId=demo&since=${since}`);
-  ws.on('message', (data) => onBall(JSON.parse(String(data)) as Ball, performance.now()));
+  ws.on('message', (data) => {
+    const message = JSON.parse(String(data)) as Ball;
+    if (message.type === 'ball') onBall(message, performance.now());
+  });
   return new Promise((resolve, reject) => {
     ws.on('open', () => resolve(ws));
     ws.on('error', reject);

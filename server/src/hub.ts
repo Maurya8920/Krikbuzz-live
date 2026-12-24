@@ -18,7 +18,7 @@ interface Client {
   alive: boolean;
 }
 
-/** Sends every ball to every connected fan: /ws?matchId=<id>&since=<seq> */
+/** Sends every ball, chat message and leaderboard to connected fans: /ws?matchId=<id>&since=<seq> */
 export class Hub {
   private readonly rooms = new Map<string, Set<Client>>();
   private readonly wss = new WebSocketServer({
@@ -63,6 +63,14 @@ export class Hub {
     for (const client of room) {
       if (client.waiting) client.waiting.push({ seq: ball.seq, text });
       else this.send(client, ball.seq, text);
+    }
+  }
+
+  /** For chat and the leaderboard. These have no seq and are not replayed. */
+  publish(matchId: string, message: object): void {
+    const text = JSON.stringify(message);
+    for (const { socket } of this.rooms.get(matchId) ?? []) {
+      if (socket.readyState === WebSocket.OPEN) socket.send(text);
     }
   }
 

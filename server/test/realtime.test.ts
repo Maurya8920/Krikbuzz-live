@@ -109,6 +109,22 @@ describe('simulator', () => {
     expect(seen[1]).toEqual(stored.slice(1, 1 + seen[1]!.length));
   });
 
+  it('reports the end of every over, also when the match ends early', async () => {
+    const overs: string[] = [];
+    const short = new Simulator({
+      db,
+      matchId: 'demo',
+      onBall: () => {},
+      onOverEnd: (o) => overs.push(`${o.runId}/${o.innings}/${o.over}`),
+      createPlan: (seed) => {
+        const all = generateMatch(seed, SQUADS.teamA, SQUADS.teamB);
+        return [...all.filter((b) => b.innings === 1 && b.over < 2), ...all.filter((b) => b.innings === 2).slice(0, 2)];
+      },
+    });
+    while (!overs.includes('1/2/0')) await short.bowl();
+    expect(overs).toEqual(['1/1/0', '1/1/1', '1/2/0']);
+  });
+
   it('never sends the seed to a client', async () => {
     expect(await simulator.bowl()).not.toHaveProperty('seed');
   });
@@ -182,6 +198,15 @@ describe('websocket', () => {
     await new Promise((resolve) => setTimeout(resolve, 500));
     await simulator.bowl();
     await eventually(() => expect(fan.seqs).toEqual([2]));
+  });
+
+  it('sends chat and leaderboard messages to fans of that match only', async () => {
+    const fan = await join();
+    const received: unknown[] = [];
+    fan.ws.on('message', (data) => received.push(JSON.parse(String(data))));
+    hub.publish('other', { type: 'chat', message: 'not for this match' });
+    hub.publish('demo', { type: 'chat', message: 'hello' });
+    await eventually(() => expect(received).toEqual([{ type: 'chat', message: 'hello' }]));
   });
 
   it('refuses bad addresses', async () => {

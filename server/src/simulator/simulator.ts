@@ -1,6 +1,7 @@
 import { randomInt } from 'node:crypto';
 import { BALL_COLUMNS, getBallsSince } from '../balls.js';
 import type { Db } from '../db.js';
+import type { OverId } from '../predictions.js';
 import { battingTeam, type Ball, type Delivery } from '../scorecard.js';
 import { generateMatch, SQUADS } from './engine.js';
 
@@ -16,6 +17,8 @@ export interface SimulatorOptions {
   matchId: string;
   /** Called once for every new ball, in seq order, after it is saved. */
   onBall: (ball: Ball) => void;
+  /** Called after the last ball of an over, also when the innings ends early. */
+  onOverEnd?: (over: OverId) => void;
   /** True while at least one fan is connected. */
   hasViewers?: () => boolean;
   /** These three are changed only in tests. */
@@ -112,6 +115,10 @@ export class Simulator {
       const ball = await this.save(position);
       this.position = { ...position, next: position.next + 1, lastSeq: ball.seq };
       this.publish(ball);
+      const following = position.plan[position.next + 1];
+      if (following?.over !== ball.over || following.innings !== ball.innings) {
+        this.options.onOverEnd?.({ runId: ball.runId, innings: ball.innings, over: ball.over });
+      }
       return ball;
     } catch (err) {
       this.position = null;

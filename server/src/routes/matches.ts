@@ -14,15 +14,15 @@ const sinceSchema = z.coerce
   .max(2_147_483_647, 'since is too large')
   .default(0);
 
-export function matchRoutes(db: Db, requireAuth: RequestHandler, simulators: Map<string, Simulator>): Router {
-  const router = Router();
+interface MatchRouteOptions {
+  db: Db;
+  requireAuth: RequestHandler;
+  findMatch: (id: string) => Promise<Match>;
+  simulators: Map<string, Simulator>;
+}
 
-  async function findMatch(id: string): Promise<Match> {
-    const [match] = await getMatches(db, id);
-    if (!match) throw new HttpError(404, 'Match not found');
-    simulators.get(id)?.touch();
-    return match;
-  }
+export function matchRoutes({ db, requireAuth, findMatch, simulators }: MatchRouteOptions): Router {
+  const router = Router();
 
   router.get('/', async (_req, res) => {
     for (const simulator of simulators.values()) simulator.touch();
