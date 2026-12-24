@@ -1,4 +1,5 @@
-import type { Match } from '../api';
+import { useCallback, useState } from 'react';
+import type { Match, Session } from '../api';
 import {
   ballResult,
   battingTeam,
@@ -9,13 +10,25 @@ import {
   type Scorecard,
 } from '../cricket';
 import { useMatches } from '../useMatches';
-import { useMatchFeed } from '../useMatchFeed';
+import { useFans } from '../useFans';
+import { useMatchFeed, type LiveMessage } from '../useMatchFeed';
 import BallChip from './BallChip';
 import BallFeed from './BallFeed';
+import ChatPanel from './ChatPanel';
 import InningsTable from './InningsTable';
+import Leaderboard from './Leaderboard';
 import { ErrorBox, LoadingBox } from './LoadState';
+import PredictPanel from './PredictPanel';
+import Tabs from './Tabs';
 
-export default function MatchCentre({ matchId }: { matchId: string }) {
+export interface FanProps {
+  session: Session | null;
+  onLogin: () => void;
+  /** The server no longer accepts the saved login. */
+  onSessionExpired: () => void;
+}
+
+export default function MatchCentre({ matchId, ...fan }: FanProps & { matchId: string }) {
   const { matches, error, reload } = useMatches();
   const match = matches?.find((m) => m.id === matchId);
 
@@ -31,11 +44,15 @@ export default function MatchCentre({ matchId }: { matchId: string }) {
       </div>
     );
   }
-  return <LiveMatch match={match} />;
+  return <LiveMatch match={match} {...fan} />;
 }
 
-function LiveMatch({ match }: { match: Match }) {
-  const { balls, card, status } = useMatchFeed(match.id, match.runSince);
+function LiveMatch({ match, ...fan }: FanProps & { match: Match }) {
+  const [tab, setTab] = useState('balls');
+  const fans = useFans(match.id, fan);
+  const { receive } = fans;
+  const onMessage = useCallback((message: LiveMessage) => receive(message), [receive]);
+  const { balls, card, status } = useMatchFeed(match.id, match.runSince, onMessage);
   const last = balls.at(-1);
   const lastWicket = balls.findLast((b) => b.isWicket);
 
@@ -57,9 +74,61 @@ function LiveMatch({ match }: { match: Match }) {
             <p className="mt-6 text-neutral-300">Waiting for the first ball…</p>
           )}
         </section>
+        {last && (
+          <PredictPanel
+            balls={balls}
+            card={card}
+            predictions={fans.predictions}
+            loggedIn={!!fan.session}
+            onPredict={fans.predict}
+            onLogin={fan.onLogin}
+          />
+        )}
         {last && <Crease card={card} last={last} />}
       </div>
-      {last && <BallFeed balls={balls} />}
+      <Tabs
+        className="card p-0 lg:sticky lg:top-4 lg:col-start-2 lg:row-span-2 lg:row-start-1"
+        label="Match details"
+        selected={tab}
+        onSelect={setTab}
+        tabs={[
+          {
+            id: 'balls',
+            label: 'Balls',
+            content: last ? (
+              <BallFeed balls={balls} />
+            ) : (
+              <p className="p-5 text-neutral-300">No balls yet.</p>
+            ),
+          },
+          {
+            id: 'chat',
+            label: 'Chat',
+            content: (
+              <ChatPanel
+                messages={fans.messages}
+                error={fans.chatError}
+                onRetry={fans.reload}
+                userId={fan.session?.user.id ?? null}
+                onSend={fans.sendMessage}
+                onLogin={fan.onLogin}
+              />
+            ),
+          },
+          {
+            id: 'leaders',
+            label: 'Leaders',
+            content: (
+              <Leaderboard
+                rows={fans.leaderboard}
+                error={fans.leaderboardError}
+                onRetry={fans.reload}
+                userId={fan.session?.user.id ?? null}
+              />
+            ),
+          },
+        ]}
+      />
       {last && (
         <div className="space-y-4">
           {[...card.innings].reverse().map((innings) => (

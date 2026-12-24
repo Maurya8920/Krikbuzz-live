@@ -1,10 +1,16 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import type { ChatMessage, LeaderboardRow } from './api';
 import { buildScorecard, type Ball, type Scorecard } from './cricket';
 
 /** A ball comes every 2.5 seconds, so silence this long means the connection is dead. */
 const SILENCE_MS = 10_000;
 /** A tab nobody looks at stops listening, so the server can rest. */
 const HIDDEN_MS = 60_000;
+
+/** Everything on the live connection that is not a ball. */
+export type LiveMessage =
+  | { type: 'chat'; message: ChatMessage }
+  | { type: 'leaderboard'; leaderboard: LeaderboardRow[] };
 
 export type FeedStatus = 'connecting' | 'live' | 'reconnecting';
 
@@ -16,7 +22,15 @@ export interface Feed {
 }
 
 /** Live balls of a match. After a network drop it asks only for the balls it missed. */
-export function useMatchFeed(matchId: string, runSince: number): Feed {
+export function useMatchFeed(
+  matchId: string,
+  runSince: number,
+  onMessage?: (message: LiveMessage) => void,
+): Feed {
+  const handler = useRef(onMessage);
+  useEffect(() => {
+    handler.current = onMessage;
+  });
   const [balls, setBalls] = useState<Ball[]>([]);
   const [status, setStatus] = useState<FeedStatus>('connecting');
 
@@ -66,8 +80,12 @@ export function useMatchFeed(matchId: string, runSince: number): Feed {
       listenForSilence();
       ws.onmessage = (event) => {
         if (socket !== ws) return;
-        const message = JSON.parse(event.data) as Ball;
-        if (message.type !== 'ball' || message.seq <= lastSeq) return;
+        const message = JSON.parse(event.data) as Ball | LiveMessage;
+        if (message.type !== 'ball') {
+          handler.current?.(message);
+          return;
+        }
+        if (message.seq <= lastSeq) return;
         lastSeq = message.seq;
         failures = 0;
         incoming.push(message);

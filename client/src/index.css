@@ -33,6 +33,9 @@
 }
 
 @layer base {
+  html {
+    color-scheme: dark;
+  }
   body {
     @apply bg-neutral-950 font-sans text-white antialiased;
   }

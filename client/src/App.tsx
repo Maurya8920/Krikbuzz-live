@@ -51,7 +51,16 @@ export default function App() {
         </main>
       ) : matchId ? (
         <main className="mx-auto w-full max-w-6xl flex-1">
-          <MatchCentre key={matchId} matchId={matchId} />
+          <MatchCentre
+            key={matchId}
+            matchId={matchId}
+            session={session}
+            onLogin={() => setAuthMode('login')}
+            onSessionExpired={() => {
+              changeSession(null);
+              setAuthMode('login');
+            }}
+          />
         </main>
       ) : (
         <main className="flex flex-1 flex-col justify-between gap-48">

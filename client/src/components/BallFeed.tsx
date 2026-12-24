@@ -10,10 +10,7 @@ export default function BallFeed({ balls }: { balls: Ball[] }) {
   const shown = balls.slice(-limit).reverse();
 
   return (
-    <section className="card p-0 lg:col-start-2 lg:row-span-2 lg:row-start-1" aria-labelledby="feed-title">
-      <h2 id="feed-title" className="p-5 pb-3 text-lg font-medium">
-        Ball by ball
-      </h2>
+    <>
       <ol>
         {shown.map((ball, i) => {
           const newer = shown[i - 1];
@@ -21,7 +18,7 @@ export default function BallFeed({ balls }: { balls: Ball[] }) {
           return (
             <li
               key={ball.seq}
-              className={`animate-arrive flex items-center gap-3 border-t px-5 py-3 ${startsInnings ? 'border-white/60' : 'border-white/10'}`}
+              className={`animate-arrive flex items-center gap-3 border-t px-5 py-3 first:border-t-0 ${startsInnings ? 'border-white/60' : 'border-white/10'}`}
             >
               <span className="w-9 shrink-0 text-sm text-neutral-300 tabular-nums">
                 {labels.get(ball.seq)}
@@ -48,6 +45,6 @@ export default function BallFeed({ balls }: { balls: Ball[] }) {
           </button>
         </div>
       )}
-    </section>
+    </>
   );
 }
