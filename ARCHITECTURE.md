@@ -1,6 +1,6 @@
 # Architecture
 
-Status: end of Day 2. Predictions, chat and AI are planned, not built.
+Status: end of Day 3. AI is planned, not built.
 
 ## Overview
 
@@ -34,6 +34,30 @@ The browser remembers the last `seq` it received and connects with `since=<seq>`
 3. It sends the queued balls, skipping any `seq` the client already has.
 
 If step 2 came before step 1, a ball bowled in between would be lost.
+
+## How predictions work
+
+- **Lock:** one SQL statement checks that no ball of the over exists and saves the
+  prediction. Fans see a ball only after it is saved, so nobody can know the first
+  ball while the over still counts as open.
+- **One per fan:** the database has a unique rule on fan, run, innings and over. Five
+  requests at the same moment still save only one.
+- **Scoring:** after the last ball of an over the server adds up its runs, extras
+  included, and gives points to every prediction that has none. It also picks up older
+  overs, so a crash delays points but never loses them. Scoring twice changes nothing.
+- **Leaderboard:** points add up over every run of the match. After scoring, the new
+  table goes to every connected fan.
+
+## How chat works
+
+1. Check the login and the length (1 to 300 characters).
+2. Check the rate limit: 5 messages in any 10 seconds. Blocked messages count too.
+3. Check for abuse with a list of English, Hindi and Hinglish words. It also catches
+   spellings like "f.u.c.k" and "sh1t".
+4. Save the message, then send it to every connected fan.
+
+Chat is not replayed after a reconnect like balls are. The browser loads the newest 50
+messages again instead.
 
 ## Data model
 
@@ -71,5 +95,11 @@ keeps the free database small and a replay from `since=0` quick.
 the unique `seq` lets only one save the ball. The other reads that ball from the
 database and shows it to its own fans. This can add up to 2.5 seconds for those fans.
 Redis pub/sub would remove the delay.
+
+**Any future over can be predicted through the API.** The website offers only the next
+over. An over that is never bowled gives no points.
+
+**The chat rate limit lives in memory.** It is fast and simple, but with two servers each
+one would count separately. Redis would fix that together with the point above.
 
 **Player names are invented**, so no real cricketer gets made-up scores.

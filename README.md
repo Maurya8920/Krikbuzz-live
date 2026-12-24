@@ -10,8 +10,8 @@ How it works: [ARCHITECTURE.md](ARCHITECTURE.md).
 | M1 Auth and roles | Done |
 | M2 Live feed and scorecard | Done |
 | M3 Realtime and reconnect replay | Done |
-| M4 Predictions and leaderboard | Not started |
-| M5 Fan chat | Not started |
+| M4 Predictions and leaderboard | Done |
+| M5 Fan chat | Done with a word filter. AI moderation comes on Day 4 |
 | M6 AI commentary and "Ask the match" | Not started |
 | M7 Mobile UI, loading and error states | Done for the pages built so far |
 
@@ -21,6 +21,7 @@ How it works: [ARCHITECTURE.md](ARCHITECTURE.md).
 |---|---|---|
 | 1 | Claude wrote the code, tests, UI and docs from the problem statement | Chose the UI style from a reference, set up Node, Neon (main and test branches) and GitHub, fixed environment problems, ran the migration, seed and tests |
 | 2 | Claude wrote the simulator, WebSocket feed, scorecard, live UI, tests and docs | Added the update to the project, ran the migration, checked login and the live match in the browser, deployed to Render, ran the 50-fan load test on the live link (passed) |
+| 3 | Claude wrote predictions, scoring, leaderboard, chat, word filter, UI, tests and docs | Added the update to the project, ran the tests (102 passed), tested predictions and chat in the browser with two accounts |
 
 ## Run it on your computer
 
@@ -50,10 +51,20 @@ You need Node.js 22 or newer and a [Neon](https://neon.com) Postgres database.
 | `GET /api/matches` | Anyone | `{ matches }` |
 | `GET /api/matches/:id/balls?since=<seq>` | Anyone | `{ balls }` after `seq`, in order |
 | `GET /api/matches/:id/scorecard` | Anyone | Full scorecard of the current run |
+| `POST /api/matches/:id/predictions` | Fan | `{innings, over, bucket}` gives `{ prediction }` |
+| `GET /api/matches/:id/predictions/me` | Fan | `{ predictions }` of the current run |
+| `GET /api/matches/:id/leaderboard` | Anyone | `{ leaderboard }`, best 50 fans |
+| `POST /api/matches/:id/chat` | Fan | `{text}` gives `{ message }` |
+| `GET /api/matches/:id/chat` | Anyone | `{ messages }`, newest 50 |
 | `POST /api/matches/:id/simulate` | Admin | Bowls the next ball at once: `{ ball }` |
 | WebSocket `/ws?matchId=<id>&since=<seq>` | Anyone | Missed balls first, then live balls |
 
 Errors look like `{ "error": "message" }`. Without `since`, the WebSocket sends live balls only.
+
+- `over` starts at 0, the same as `over` in a ball. During over 4 the next over is 5.
+- A prediction gets 409 if the over has started or the fan already picked.
+- Chat gets 429 after 5 messages in 10 seconds, and 422 for abuse.
+- The WebSocket also sends `"type": "chat"` and `"type": "leaderboard"` messages.
 
 ## Folders
 
