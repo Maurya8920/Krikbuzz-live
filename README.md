@@ -21,7 +21,7 @@ How it works: [ARCHITECTURE.md](ARCHITECTURE.md).
 |---|---|---|
 | 1 | Claude wrote the code, tests, UI and docs from the problem statement | Chose the UI style from a reference, set up Node, Neon (main and test branches) and GitHub, fixed environment problems, ran the migration, seed and tests |
 | 2 | Claude wrote the simulator, WebSocket feed, scorecard, live UI, tests and docs | Added the update to the project, ran the migration, checked login and the live match in the browser, deployed to Render, ran the 50-fan load test on the live link (passed) |
-| 3 | Claude wrote predictions, scoring, leaderboard, chat, word filter, UI, tests and docs | Added the update to the project, ran the tests (102 passed), tested predictions and chat in the browser with two accounts |
+| 3 | Claude wrote predictions, scoring, leaderboard, chat, word filter, UI, tests and docs | Added the update to the project, ran the tests, tested predictions and chat with two accounts, deployed to Render, tested the live app (this exposed a bug with two servers running together, which Claude then fixed) |
 
 ## Run it on your computer
 

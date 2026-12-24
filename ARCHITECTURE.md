@@ -96,6 +96,11 @@ the unique `seq` lets only one save the ball. The other reads that ball from the
 database and shows it to its own fans. This can add up to 2.5 seconds for those fans.
 Redis pub/sub would remove the delay.
 
+This happens on every deploy, when the old and the new server overlap for a short time.
+On Day 3 it caused a real bug: a starting server read the ball count and the last ball in
+two queries, another server bowled in between, and the new one wrongly started a new
+match. Now one query reads both, and a ball is saved only if its run is still current.
+
 **Any future over can be predicted through the API.** The website offers only the next
 over. An over that is never bowled gives no points.
 
