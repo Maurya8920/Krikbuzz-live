@@ -108,6 +108,9 @@ export default function ChatPanel({ messages, error, onRetry, userId, onSend, on
             </button>
           </form>
         )}
+        {userId !== null && (
+          <p className="mt-2 text-sm text-neutral-300">AI checks messages for abuse. Do not share private details.</p>
+        )}
       </div>
     </div>
   );

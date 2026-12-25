@@ -12,6 +12,7 @@ import {
 import { useMatches } from '../useMatches';
 import { useFans } from '../useFans';
 import { useMatchFeed, type LiveMessage } from '../useMatchFeed';
+import AskPanel, { type Exchange } from './AskPanel';
 import BallChip from './BallChip';
 import BallFeed from './BallFeed';
 import ChatPanel from './ChatPanel';
@@ -49,6 +50,8 @@ export default function MatchCentre({ matchId, ...fan }: FanProps & { matchId: s
 
 function LiveMatch({ match, ...fan }: FanProps & { match: Match }) {
   const [tab, setTab] = useState('balls');
+  // Kept here so the answers stay when the fan opens another tab.
+  const [exchanges, setExchanges] = useState<Exchange[]>([]);
   const fans = useFans(match.id, fan);
   const { receive } = fans;
   const onMessage = useCallback((message: LiveMessage) => receive(message), [receive]);
@@ -114,6 +117,11 @@ function LiveMatch({ match, ...fan }: FanProps & { match: Match }) {
                 onLogin={fan.onLogin}
               />
             ),
+          },
+          {
+            id: 'ask',
+            label: 'Ask',
+            content: <AskPanel matchId={match.id} exchanges={exchanges} onChange={setExchanges} />,
           },
           {
             id: 'leaders',
@@ -190,6 +198,7 @@ function Scoreboard({ match, card, balls, last }: ScoreboardProps) {
           ))}
         </div>
       </div>
+      {last.commentary && <p className="mt-4 min-h-12 text-neutral-100">{last.commentary}</p>}
     </>
   );
 }

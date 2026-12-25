@@ -27,7 +27,7 @@ export default function BallFeed({ balls }: { balls: Ball[] }) {
               <div className="min-w-0">
                 <p className="font-medium">{ballResult(ball)}</p>
                 <p className="text-sm text-neutral-300">
-                  {ball.bowler} to {ball.batter}
+                  {ball.commentary ?? `${ball.bowler} to ${ball.batter}`}
                 </p>
               </div>
             </li>

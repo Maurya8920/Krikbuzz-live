@@ -100,6 +100,8 @@ export const getChat = (matchId: string) =>
   request<{ messages: ChatMessage[] }>(`${matchPath(matchId)}/chat`).then((r) => r.messages);
 export const sendChat = (matchId: string, token: string, text: string) =>
   post<{ message: ChatMessage }>(`${matchPath(matchId)}/chat`, { text }, token).then((r) => r.message);
+export const askMatch = (matchId: string, question: string) =>
+  post<{ answer: string }>(`${matchPath(matchId)}/ask`, { question }).then((r) => r.answer);
 
 const KEY = 'krikbuzz-session';
 
