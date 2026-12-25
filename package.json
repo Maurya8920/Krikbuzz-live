@@ -19,6 +19,7 @@
     "test": "npm run test -w server",
     "dev:server": "npm run dev -w server",
     "dev:client": "npm run dev -w client",
-    "loadtest": "npm run loadtest -w server --"
+    "loadtest": "npm run loadtest -w server --",
+    "aicheck": "npm run aicheck -w server"
   }
 }

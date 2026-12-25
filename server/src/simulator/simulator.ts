@@ -19,6 +19,11 @@ export interface SimulatorOptions {
   onBall: (ball: Ball) => void;
   /** Called after the last ball of an over, also when the innings ends early. */
   onOverEnd?: (over: OverId) => void;
+  /** Writes the commentary. Both calls must return at once. */
+  commentary?: {
+    prepare(runId: number, plan: Delivery[], next: number): unknown;
+    lineFor(runId: number, index: number, ball: Delivery): string;
+  };
   /** True while at least one fan is connected. */
   hasViewers?: () => boolean;
   /** These three are changed only in tests. */
@@ -124,6 +129,7 @@ export class Simulator {
       if (position.next >= position.plan.length) {
         position = await this.startRun(position.runId + 1, position.lastSeq);
       }
+      this.options.commentary?.prepare(position.runId, position.plan, position.next);
       const ball = await this.save(position);
       this.position = { ...position, next: position.next + 1, lastSeq: ball.seq };
       this.publish(ball);
@@ -223,13 +229,14 @@ export class Simulator {
     const b = plan[next]!;
     const { rows } = await this.options.db.query<Ball>(
       `INSERT INTO balls (match_id, run_id, seq, innings, over, ball_in_over, batter, non_striker, bowler,
-                          runs_bat, extras, extra_type, is_legal, is_wicket, wicket_type, player_out)
-       SELECT id, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16
+                          runs_bat, extras, extra_type, is_legal, is_wicket, wicket_type, player_out, commentary)
+       SELECT id, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17
        FROM matches WHERE id = $1 AND current_run_id = $2 FOR SHARE
        RETURNING ${BALL_COLUMNS}`,
       [
         this.options.matchId, runId, lastSeq + 1, b.innings, b.over, b.ballInOver, b.batter, b.nonStriker,
         b.bowler, b.runsBat, b.extras, b.extraType, b.isLegal, b.isWicket, b.wicketType, b.playerOut,
+        this.options.commentary?.lineFor(runId, next, b) ?? null,
       ],
     );
     if (!rows[0]) throw new LostTurnError();

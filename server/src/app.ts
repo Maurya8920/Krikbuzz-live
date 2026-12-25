@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import express, { type Express } from 'express';
 import helmet from 'helmet';
+import { noAi, type Ai } from './ai/gemini.js';
 import { getMatches, type Match } from './balls.js';
 import type { Db } from './db.js';
 import { errorHandler, HttpError } from './errors.js';
@@ -21,9 +22,10 @@ interface AppOptions {
   simulators: Map<string, Simulator>;
   /** Sends a message to everyone watching a match. */
   publish?: (matchId: string, message: object) => void;
+  ai?: Ai;
 }
 
-export function createApp({ db, jwtSecret, simulators, publish = () => {} }: AppOptions): Express {
+export function createApp({ db, jwtSecret, simulators, publish = () => {}, ai = noAi }: AppOptions): Express {
   const app = express();
   const requireAuth = createRequireAuth(db, jwtSecret);
 
@@ -45,7 +47,7 @@ export function createApp({ db, jwtSecret, simulators, publish = () => {} }: App
   });
   app.use('/api/auth', authRoutes(db, jwtSecret));
   app.use('/api/matches', matchRoutes({ db, requireAuth, findMatch, simulators }));
-  app.use('/api/matches', fanRoutes({ db, requireAuth, findMatch, publish }));
+  app.use('/api/matches', fanRoutes({ db, requireAuth, findMatch, publish, ai }));
   app.use('/api', () => {
     throw new HttpError(404, 'Not found');
   });

@@ -1,6 +1,9 @@
 import { Router, type RequestHandler } from 'express';
 import { z } from 'zod';
-import type { Match } from '../balls.js';
+import { answerFromData, createAsk } from '../ai/ask.js';
+import type { Ai } from '../ai/gemini.js';
+import { createModerator } from '../ai/moderate.js';
+import { getBallsSince, type Match } from '../balls.js';
 import { getChatMessages, MAX_CHAT_LENGTH, saveChatMessage } from '../chat/messages.js';
 import { isAbusive } from '../chat/moderation.js';
 import { SlidingRateLimit } from '../chat/rateLimit.js';
@@ -28,18 +31,30 @@ const chatSchema = z.object({
     .max(MAX_CHAT_LENGTH, `Keep it under ${MAX_CHAT_LENGTH} characters`),
 });
 
+const askSchema = z.object({
+  question: z
+    .string('Ask a question first')
+    .trim()
+    .min(1, 'Ask a question first')
+    .max(200, 'Keep the question under 200 characters'),
+});
+
 interface FanRouteOptions {
   db: Db;
   requireAuth: RequestHandler;
   findMatch: (id: string) => Promise<Match>;
   /** Sends a message to everyone watching the match. */
   publish: (matchId: string, message: object) => void;
+  ai: Ai;
 }
 
-/** Predictions, leaderboard and chat. */
-export function fanRoutes({ db, requireAuth, findMatch, publish }: FanRouteOptions): Router {
+/** Predictions, leaderboard, chat and questions. */
+export function fanRoutes({ db, requireAuth, findMatch, publish, ai }: FanRouteOptions): Router {
   const router = Router();
   const chatLimit = new SlidingRateLimit(5, 10_000);
+  const askLimit = new SlidingRateLimit(20, 60_000);
+  const understand = createAsk(ai);
+  const isAbusiveForAi = createModerator(ai);
 
   router.post('/:id/predictions', requireAuth, async (req, res) => {
     const input = predictionSchema.parse(req.body ?? {});
@@ -73,10 +88,26 @@ export function fanRoutes({ db, requireAuth, findMatch, publish }: FanRouteOptio
       throw new HttpError(429, `You are sending messages too fast. Wait ${waitSeconds} seconds`);
     }
     const match = await findMatch(String(req.params.id));
-    if (isAbusive(text)) throw new HttpError(422, 'This message was blocked. Please keep the chat friendly');
+    // The word filter is free and instant. The AI sees only what passed it.
+    if (isAbusive(text) || (await isAbusiveForAi(text))) throw new HttpError(422, 'This message was blocked. Please keep the chat friendly');
     const message = await saveChatMessage(db, match.id, user, text);
     publish(match.id, { type: 'chat', message });
     res.status(201).json({ message });
+  });
+
+  // No login needed. The limit is per network address and protects the free AI quota.
+  router.post('/:id/ask', async (req, res) => {
+    const { question } = askSchema.parse(req.body ?? {});
+    const waitSeconds = askLimit.hit(req.ip ?? '');
+    if (waitSeconds) {
+      res.set('Retry-After', String(waitSeconds));
+      throw new HttpError(429, `Too many questions. Wait ${waitSeconds} seconds`);
+    }
+    const match = await findMatch(String(req.params.id));
+    const query = await understand(question, match);
+    // Read the balls after the AI has answered, so the numbers are from this moment.
+    const balls = (await getBallsSince(db, match.id, match.runSince)).filter((b) => b.runId === match.runId);
+    res.json({ answer: answerFromData(query, match, balls) });
   });
 
   return router;

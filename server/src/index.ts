@@ -1,3 +1,6 @@
+import { useAiBudget } from './ai/budget.js';
+import { CommentaryWriter } from './ai/commentary.js';
+import { createGemini, noAi } from './ai/gemini.js';
 import { createApp } from './app.js';
 import { createPool } from './db.js';
 import { requireEnv, requireJwtSecret } from './env.js';
@@ -12,12 +15,22 @@ const port = Number(process.env.PORT) || 4000;
 const MATCH_ID = 'demo';
 
 const hub = new Hub(db, (matchId) => simulators.get(matchId)?.touch());
+const hasViewers = () => hub.viewers(MATCH_ID) > 0;
+
+const geminiKey = process.env.GEMINI_API_KEY?.trim();
+if (!geminiKey) console.warn('GEMINI_API_KEY is missing. The app runs without AI.');
+const ai = geminiKey
+  ? createGemini({ apiKey: geminiKey, allow: (feature) => useAiBudget(db, feature) })
+  : noAi;
+const commentary = new CommentaryWriter(db, ai, hasViewers);
+
 const demo = new Simulator({
   db,
   matchId: MATCH_ID,
   onBall: (ball) => hub.broadcast(MATCH_ID, ball),
   onOverEnd: (over) => void finishOver(over),
-  hasViewers: () => hub.viewers(MATCH_ID) > 0,
+  commentary,
+  hasViewers,
 });
 const simulators = new Map([[MATCH_ID, demo]]);
 
@@ -35,9 +48,12 @@ async function finishOver(over: OverId): Promise<void> {
 }
 
 const publish = (matchId: string, message: object) => hub.publish(matchId, message);
-const server = createApp({ db, jwtSecret, simulators, publish }).listen(port, () => {
+const server = createApp({ db, jwtSecret, simulators, publish, ai }).listen(port, () => {
   console.log(`Krikbuzz Live is running on http://localhost:${port}`);
-  demo.start();
+  commentary
+    .load()
+    .catch((err: Error) => console.error('Saved commentary not loaded:', err.message))
+    .finally(() => demo.start());
 });
 hub.attach(server);
 
