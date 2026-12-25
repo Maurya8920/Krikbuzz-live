@@ -1,6 +1,6 @@
 # Architecture
 
-Status: end of Day 3. AI is planned, not built.
+Status: end of Day 4.
 
 ## Overview
 
@@ -12,6 +12,8 @@ flowchart LR
   Sim -- "2. publish ball" --> Hub
   API --> DB
   Hub -- "replay missed balls" --> DB
+  Sim -- "next over, ahead of time" --> AI[Gemini]
+  API -- "sort a question, check a chat message" --> AI
 ```
 
 Everything runs in one Node.js process. The API, the hub and the simulator are
@@ -54,10 +56,43 @@ If step 2 came before step 1, a ball bowled in between would be lost.
 2. Check the rate limit: 5 messages in any 10 seconds. Blocked messages count too.
 3. Check for abuse with a list of English, Hindi and Hinglish words. It also catches
    spellings like "f.u.c.k" and "sh1t".
-4. Save the message, then send it to every connected fan.
+4. Ask the AI about messages that passed the list. If the AI does not answer within 4
+   seconds, the list alone decides.
+5. Save the message, then send it to every connected fan.
 
 Chat is not replayed after a reconnect like balls are. The browser loads the newest 50
 messages again instead.
+
+## How the AI features work
+
+One rule for all three: the AI can fail at any time, and the app must still work.
+
+**Commentary**
+
+1. The server knows the match plan, so it sends the next over to the AI while the current
+   over is being bowled. That is one call for six balls.
+2. The balls are sent in mixed order, with no score. The AI cannot hint at what comes next.
+3. Every line is checked against its ball. A line is thrown away if it has the wrong runs, a
+   wicket that did not happen, another player, a digit, or an invented detail such as a shot.
+4. When the ball is bowled, its line is already in memory. The live feed never waits.
+5. No fresh line? The server uses an earlier AI line for the same kind of ball with the new
+   names, or a plain built-in sentence.
+
+**Ask the match**
+
+1. The AI only sorts the question into a form: topic, player, team and over. It understands
+   English, Hindi and Hinglish.
+2. Our code writes the answer from the stored balls. The AI never writes a number.
+3. A topic that is not on the list gets a refusal. So does a player who is not in the match.
+4. An order hidden in a question changes nothing, because the AI can only fill in the form.
+5. If the AI is down, a keyword search handles common questions.
+
+**Limits:** calls are counted per day in the database and stop before the free limit.
+Commentary uses a different model from questions and chat, so it cannot use up their limit.
+A model that fails rests for one minute.
+
+**Privacy:** chat messages and questions go to Google. No name, email or user id is sent, and
+the chat box tells fans that AI checks messages.
 
 ## Data model
 
@@ -69,6 +104,8 @@ messages again instead.
 | `balls` | Every ball with its `seq` | `UNIQUE (match_id, seq)` |
 | `predictions` | Runs bucket for an over | One per fan, run, innings and over |
 | `chat_messages` | Fan chat | |
+| `ai_usage` | AI calls per day | |
+| `commentary_lines` | Good AI lines without names, to use again | |
 | `schema_migrations` | Which SQL files have run | |
 
 `over` starts at 0, so `over: 0` is the first over.
@@ -103,6 +140,12 @@ match. Now one query reads both, and a ball is saved only if its run is still cu
 
 **Any future over can be predicted through the API.** The website offers only the next
 over. An over that is never bowled gives no points.
+
+**Commentary is not always fresh.** One new call for every over uses the free daily limit
+after about 10 full matches. After that, fans see earlier AI lines again.
+
+**"Ask the match" knows a fixed list of topics.** Free-form answers would cover more
+questions, but could contain a wrong number. For a scorecard, being right matters more.
 
 **The chat rate limit lives in memory.** It is fast and simple, but with two servers each
 one would count separately. Redis would fix that together with the point above.
