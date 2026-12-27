@@ -17,6 +17,23 @@ export async function getBallsSince(db: Db, matchId: string, since: number): Pro
   return rows;
 }
 
+/** Every ball of the newest run before `runId`, or null if there is none. */
+export async function getPreviousRunBalls(
+  db: Db,
+  matchId: string,
+  runId: number,
+): Promise<{ runId: number; balls: Ball[] } | null> {
+  const { rows } = await db.query<Ball>(
+    `SELECT ${BALL_COLUMNS} FROM balls
+     WHERE match_id = $1 AND run_id = (
+       SELECT max(run_id) FROM balls WHERE match_id = $1 AND run_id < $2
+     )
+     ORDER BY seq`,
+    [matchId, runId],
+  );
+  return rows.length ? { runId: rows[0]!.runId, balls: rows } : null;
+}
+
 export interface Match {
   id: string;
   teamA: string;

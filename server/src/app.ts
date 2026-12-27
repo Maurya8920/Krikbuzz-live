@@ -46,7 +46,7 @@ export function createApp({ db, jwtSecret, simulators, publish = () => {}, ai = 
     res.json({ status: 'ok' });
   });
   app.use('/api/auth', authRoutes(db, jwtSecret));
-  app.use('/api/matches', matchRoutes({ db, requireAuth, findMatch, simulators }));
+  app.use('/api/matches', matchRoutes({ db, requireAuth, findMatch, simulators, ai, publish }));
   app.use('/api/matches', fanRoutes({ db, requireAuth, findMatch, publish, ai }));
   app.use('/api', () => {
     throw new HttpError(404, 'Not found');
@@ -54,8 +54,19 @@ export function createApp({ db, jwtSecret, simulators, publish = () => {}, ai = 
 
   // After "npm run build" the same server also serves the website.
   if (existsSync(join(CLIENT_DIR, 'index.html'))) {
-    app.use(express.static(CLIENT_DIR));
+    // sw.js and index.html must never be cached by the browser, or fans
+    // would keep an old app shell (and old service worker) after a deploy.
+    app.use(
+      express.static(CLIENT_DIR, {
+        setHeaders: (res, filePath) => {
+          if (filePath.endsWith('sw.js') || filePath.endsWith('index.html')) {
+            res.setHeader('Cache-Control', 'no-cache');
+          }
+        },
+      }),
+    );
     app.get('/{*path}', (_req, res) => {
+      res.setHeader('Cache-Control', 'no-cache');
       res.sendFile('index.html', { root: CLIENT_DIR });
     });
   }

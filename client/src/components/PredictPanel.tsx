@@ -27,11 +27,12 @@ interface Props {
   card: Scorecard;
   predictions: Prediction[];
   loggedIn: boolean;
+  offline: boolean;
   onPredict: (innings: 1 | 2, over: number, bucket: Bucket) => Promise<void>;
   onLogin: () => void;
 }
 
-export default function PredictPanel({ balls, card, predictions, loggedIn, onPredict, onLogin }: Props) {
+export default function PredictPanel({ balls, card, predictions, loggedIn, offline, onPredict, onLogin }: Props) {
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<{ key: string; text: string } | null>(null);
   const last = balls.at(-1)!;
@@ -43,7 +44,7 @@ export default function PredictPanel({ balls, card, predictions, loggedIn, onPre
   const scored = predictions.findLast((p) => p.runId === last.runId && p.points !== null);
 
   async function pick(bucket: Bucket) {
-    if (!next) return;
+    if (!next || offline) return;
     setBusy(true);
     setProblem(null);
     try {
@@ -72,7 +73,7 @@ export default function PredictPanel({ balls, card, predictions, loggedIn, onPre
                 <button
                   key={bucket}
                   type="button"
-                  disabled={busy || !!mine}
+                  disabled={busy || !!mine || offline}
                   aria-pressed={mine?.bucket === bucket}
                   aria-label={`${label} runs`}
                   onClick={() => pick(bucket)}
@@ -87,7 +88,12 @@ export default function PredictPanel({ balls, card, predictions, loggedIn, onPre
               ))}
             </div>
           ) : (
-            <button type="button" onClick={onLogin} className="button button-main mt-4 px-6">
+            <button
+              type="button"
+              onClick={onLogin}
+              disabled={offline}
+              className="button button-main mt-4 px-6"
+            >
               Log in to predict
             </button>
           )}
@@ -99,6 +105,11 @@ export default function PredictPanel({ balls, card, predictions, loggedIn, onPre
           </h2>
           <p className="mt-1 text-sm text-neutral-300">Predictions open again in the next match.</p>
         </>
+      )}
+      {offline && next && !mine && (
+        <p role="status" className="offline-note mt-3">
+          You're offline — predictions will work when connection returns.
+        </p>
       )}
       <div role="alert">
         {problem?.key === key && next && (

@@ -40,7 +40,7 @@ export default function Tabs({ label, tabs, selected, onSelect, className }: Pro
               aria-controls={`panel-${tab.id}`}
               tabIndex={active ? 0 : -1}
               onClick={() => onSelect(tab.id)}
-              className={`min-h-13 flex-1 border-b-2 px-2 font-medium ${active ? 'border-white' : 'border-transparent text-neutral-300 hover:text-white'}`}
+              className={`min-h-13 min-w-0 flex-1 border-b-2 px-1 text-sm font-medium sm:px-2 sm:text-base ${active ? 'border-white' : 'border-transparent text-neutral-300 hover:text-white'}`}
             >
               {tab.label}
             </button>

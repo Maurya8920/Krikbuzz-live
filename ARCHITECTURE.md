@@ -1,6 +1,6 @@
 # Architecture
 
-Status: end of Day 4.
+Status: end of Day 5.
 
 ## Overview
 
@@ -13,7 +13,9 @@ flowchart LR
   API --> DB
   Hub -- "replay missed balls" --> DB
   Sim -- "next over, ahead of time" --> AI[Gemini]
-  API -- "sort a question, check a chat message" --> AI
+  API -- "sort a question, check a chat message, word a summary" --> AI
+  Fan -. "service worker: app shell only" .-> Cache[(Browser cache)]
+  Fan -. "last match list + balls" .-> Local[(localStorage)]
 ```
 
 Everything runs in one Node.js process. The API, the hub and the simulator are
@@ -91,6 +93,16 @@ One rule for all three: the AI can fail at any time, and the app must still work
 Commentary uses a different model from questions and chat, so it cannot use up their limit.
 A model that fails rests for one minute.
 
+**Innings summary (G2).** When an innings ends, our code calculates the facts
+(score, top scorer, best bowler, biggest over, result) from the stored balls.
+The AI only words them into a headline and 3 highlights. Every number and
+player name in the AI text is checked against the facts; one wrong number and
+the code-built wording is used instead. The summary is saved in
+`innings_summaries` (one row per match, run and innings), sent to connected
+fans as a `"summary"` WebSocket message, and the previous match's summary
+stays visible as "Last match" after a new match starts. It has its own daily
+AI budget, separate from commentary.
+
 **Privacy:** chat messages and questions go to Google. No name, email or user id is sent, and
 the chat box tells fans that AI checks messages.
 
@@ -106,6 +118,7 @@ the chat box tells fans that AI checks messages.
 | `chat_messages` | Fan chat | |
 | `ai_usage` | AI calls per day | |
 | `commentary_lines` | Good AI lines without names, to use again | |
+| `innings_summaries` | Headline + 3 highlights per finished innings | PK (match, run, innings) |
 | `schema_migrations` | Which SQL files have run | |
 
 `over` starts at 0, so `over: 0` is the first over.
@@ -149,5 +162,21 @@ questions, but could contain a wrong number. For a scorecard, being right matter
 
 **The chat rate limit lives in memory.** It is fast and simple, but with two servers each
 one would count separately. Redis would fix that together with the point above.
+
+**The PWA caches the shell, never the API.** A service worker (production
+only) caches the HTML, JS, CSS, font, stadium image and icons, so the app
+opens offline and can be installed. It never caches `/api` or `/ws`: live
+data must be live. Instead the browser saves the match list and the current
+run's balls in localStorage (throttled, in try/catch) and rebuilds the
+scorecard from them offline, labelled "Offline. Score from <time>".
+Predict, chat and ask show an offline message instead of failing. On
+reconnect the WebSocket continues from the last `seq` of the same run; if a
+new run started meanwhile, the saved balls are dropped and replay starts from
+the new run. `sw.js` and `index.html` are served with `Cache-Control:
+no-cache` so a deploy is picked up at once.
+
+**Voice questions are browser speech recognition** (`en-IN`), shown only
+where supported. The transcript fills the question box; the fan still presses
+Ask, so a misheard question is never sent by accident.
 
 **Player names are invented**, so no real cricketer gets made-up scores.

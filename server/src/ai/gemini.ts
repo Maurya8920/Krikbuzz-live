@@ -1,6 +1,6 @@
 import type { z } from 'zod';
 
-export type AiFeature = 'commentary' | 'ask' | 'moderation';
+export type AiFeature = 'commentary' | 'ask' | 'moderation' | 'summary';
 
 export interface AiRequest<T> {
   feature: AiFeature;
@@ -26,6 +26,7 @@ const MODELS: Record<AiFeature, string[]> = {
   commentary: ['gemini-3.1-flash-lite'],
   ask: ['gemini-3.5-flash-lite', 'gemini-3.1-flash-lite'],
   moderation: ['gemini-3.5-flash-lite', 'gemini-3.1-flash-lite'],
+  summary: ['gemini-3.5-flash-lite', 'gemini-3.1-flash-lite'],
 };
 
 const COOLDOWN_MS = 60_000;
@@ -60,15 +61,22 @@ export function createGemini({
   }
 
   return async ({ feature, instructions, input, schema, timeoutMs }) => {
-    const signal = AbortSignal.timeout(timeoutMs);
+    const deadline = Date.now() + timeoutMs;
     const body = {
       systemInstruction: { parts: [{ text: `${instructions}\n\nReply with JSON only.` }] },
       contents: [{ role: 'user', parts: [{ text: input }] }],
     };
-    for (const model of MODELS[feature]) {
+    const models = MODELS[feature];
+    for (let i = 0; i < models.length; i++) {
+      const model = models[i]!;
       if ((restUntil.get(model) ?? 0) > Date.now()) continue;
       try {
         if (!(await allow(feature))) break;
+        // Each attempt gets an equal share of the time left, so a slow first
+        // model cannot eat the whole budget and starve the fallback.
+        const remaining = deadline - Date.now();
+        if (remaining <= 0) break;
+        const signal = AbortSignal.timeout(Math.max(1, Math.floor(remaining / (models.length - i))));
         let res = await call(model, { ...body, generationConfig: { responseMimeType: 'application/json' } }, signal);
         // The instructions already ask for JSON, so an unknown setting is no reason to fail.
         if (res.status === 400) res = await call(model, body, signal);
@@ -90,8 +98,8 @@ export function createGemini({
       } catch (err) {
         // The message has the status only. Never log the key or what a fan wrote.
         console.error(`AI ${feature}: ${model} failed (${(err as Error).message})`);
-        if (signal.aborted) break;
         restUntil.set(model, Date.now() + COOLDOWN_MS);
+        if (Date.now() >= deadline) break;
       }
     }
     return { ok: false, reason: 'unavailable' };

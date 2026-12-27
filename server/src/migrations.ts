@@ -1,4 +1,5 @@
 import { readdir, readFile } from 'node:fs/promises';
+import bcrypt from 'bcryptjs';
 import type { Db } from './db.js';
 
 const MIGRATIONS_DIR = new URL('../migrations/', import.meta.url);
@@ -39,4 +40,30 @@ export async function seedDemoMatch(db: Db): Promise<void> {
     `INSERT INTO matches (id, team_a, team_b, status)
      VALUES ('demo', 'India', 'Australia', 'live') ON CONFLICT (id) DO NOTHING`,
   );
+}
+
+/**
+ * Public demo logins, shown on the login page so anyone can try the app.
+ * These passwords are not secrets; the demo admin can only bowl an extra ball.
+ */
+export const DEMO_USERS = [
+  { email: 'fan@krikbuzz.live', password: 'fan12345', name: 'Demo Fan', role: 'fan' },
+  { email: 'admin@krikbuzz.live', password: 'admin12345', name: 'Demo Admin', role: 'admin' },
+] as const;
+
+/**
+ * Creates (or resets) the demo logins. Idempotent. `excludeEmail` is the real
+ * admin from the environment: if it ever equals a demo email, that demo user
+ * is skipped so seeding can never overwrite the real admin's password or role.
+ */
+export async function seedDemoUsers(db: Db, excludeEmail?: string): Promise<void> {
+  for (const user of DEMO_USERS) {
+    if (excludeEmail?.toLowerCase() === user.email) continue;
+    await db.query(
+      `INSERT INTO users (email, password_hash, name, role) VALUES ($1, $2, $3, $4)
+       ON CONFLICT (email) DO UPDATE
+       SET password_hash = EXCLUDED.password_hash, name = EXCLUDED.name, role = EXCLUDED.role`,
+      [user.email, await bcrypt.hash(user.password, 10), user.name, user.role],
+    );
+  }
 }

@@ -20,6 +20,7 @@ import InningsTable from './InningsTable';
 import Leaderboard from './Leaderboard';
 import { ErrorBox, LoadingBox } from './LoadState';
 import PredictPanel from './PredictPanel';
+import SummaryPanel from './SummaryPanel';
 import Tabs from './Tabs';
 
 export interface FanProps {
@@ -30,7 +31,9 @@ export interface FanProps {
 }
 
 export default function MatchCentre({ matchId, ...fan }: FanProps & { matchId: string }) {
-  const { matches, error, reload } = useMatches();
+  // Offline, useMatches falls back to the saved list, so the match centre
+  // still renders (with its saved scorecard) instead of an error box.
+  const { matches, error, reload, savedAt: listSavedAt } = useMatches();
   const match = matches?.find((m) => m.id === matchId);
 
   if (error) return <ErrorBox message={error} onRetry={reload} />;
@@ -45,36 +48,74 @@ export default function MatchCentre({ matchId, ...fan }: FanProps & { matchId: s
       </div>
     );
   }
-  return <LiveMatch match={match} {...fan} />;
+  return <LiveMatch match={match} listSavedAt={listSavedAt} {...fan} />;
 }
 
-function LiveMatch({ match, ...fan }: FanProps & { match: Match }) {
+function LiveMatch({ match, listSavedAt, ...fan }: FanProps & { match: Match; listSavedAt: number | null }) {
   const [tab, setTab] = useState('balls');
   // Kept here so the answers stay when the fan opens another tab.
   const [exchanges, setExchanges] = useState<Exchange[]>([]);
+  const [summaryVersion, setSummaryVersion] = useState(0);
   const fans = useFans(match.id, fan);
   const { receive } = fans;
-  const onMessage = useCallback((message: LiveMessage) => receive(message), [receive]);
-  const { balls, card, status } = useMatchFeed(match.id, match.runSince, onMessage);
+  const onMessage = useCallback(
+    (message: LiveMessage) => {
+      // A summary notice only means "refetch"; chat and leaderboard go to
+      // useFans exactly as before.
+      if (message.type === 'summary') setSummaryVersion((n) => n + 1);
+      else receive(message);
+    },
+    [receive],
+  );
+  const { balls, card, status, offline, savedAt } = useMatchFeed(
+    match.id,
+    match.runId,
+    match.runSince,
+    onMessage,
+  );
   const last = balls.at(-1);
   const lastWicket = balls.findLast((b) => b.isWicket);
+  // A summary exists per finished innings: the first ends when the target is
+  // set (or the chase starts), the second when there is a result.
+  const completedInnings = card.result ? 2 : card.target !== null || card.innings.length === 2 ? 1 : 0;
+  const scoreSavedAt = savedAt ?? listSavedAt;
+  const showingSaved =
+    scoreSavedAt !== null && (offline || status === 'reconnecting') && (!!last || listSavedAt !== null);
 
   return (
     <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)] lg:grid-rows-[auto_1fr]">
       <div className="space-y-4">
+        {showingSaved && scoreSavedAt !== null && (
+          <p role="status" className="card border-white/25 bg-neutral-800/90 px-5 py-3 font-medium">
+            {offline ? 'Offline' : 'Reconnecting…'}. Score from{' '}
+            {new Date(scoreSavedAt).toLocaleTimeString([], {
+              hour: 'numeric',
+              minute: '2-digit',
+            })}
+            .
+          </p>
+        )}
         <section className="card p-5 sm:p-7" aria-labelledby="match-title">
           <div className="flex items-start justify-between gap-4">
             <h1 id="match-title" className="font-medium">
               {match.teamA} vs {match.teamB}
             </h1>
-            <p role="status" className="text-sm font-medium">
-              {status === 'live' ? 'Live' : status === 'connecting' ? 'Connecting…' : 'Reconnecting…'}
+            <p role="status" className="shrink-0 text-sm font-medium">
+              {offline
+                ? 'Offline'
+                : status === 'live'
+                  ? 'Live'
+                  : status === 'connecting'
+                    ? 'Connecting…'
+                    : 'Reconnecting…'}
             </p>
           </div>
           {last ? (
             <Scoreboard match={match} card={card} balls={balls} last={last} />
           ) : (
-            <p className="mt-6 text-neutral-300">Waiting for the first ball…</p>
+            <p className="mt-6 text-neutral-300">
+              {offline ? 'No saved score on this device yet.' : 'Waiting for the first ball…'}
+            </p>
           )}
         </section>
         {last && (
@@ -83,6 +124,7 @@ function LiveMatch({ match, ...fan }: FanProps & { match: Match }) {
             card={card}
             predictions={fans.predictions}
             loggedIn={!!fan.session}
+            offline={offline}
             onPredict={fans.predict}
             onLogin={fan.onLogin}
           />
@@ -101,7 +143,22 @@ function LiveMatch({ match, ...fan }: FanProps & { match: Match }) {
             content: last ? (
               <BallFeed balls={balls} />
             ) : (
-              <p className="p-5 text-neutral-300">No balls yet.</p>
+              <p className="p-5 text-neutral-300">
+                {offline ? 'No saved balls on this device yet.' : 'No balls yet.'}
+              </p>
+            ),
+          },
+          {
+            id: 'summary',
+            label: 'Summary',
+            content: (
+              <SummaryPanel
+                matchId={match.id}
+                currentRunId={match.runId}
+                completedInnings={completedInnings}
+                summaryVersion={summaryVersion}
+                offline={offline}
+              />
             ),
           },
           {
@@ -113,6 +170,7 @@ function LiveMatch({ match, ...fan }: FanProps & { match: Match }) {
                 error={fans.chatError}
                 onRetry={fans.reload}
                 userId={fan.session?.user.id ?? null}
+                offline={offline}
                 onSend={fans.sendMessage}
                 onLogin={fan.onLogin}
               />
@@ -121,7 +179,9 @@ function LiveMatch({ match, ...fan }: FanProps & { match: Match }) {
           {
             id: 'ask',
             label: 'Ask',
-            content: <AskPanel matchId={match.id} exchanges={exchanges} onChange={setExchanges} />,
+            content: (
+              <AskPanel matchId={match.id} exchanges={exchanges} onChange={setExchanges} offline={offline} />
+            ),
           },
           {
             id: 'leaders',

@@ -5,7 +5,7 @@ import BallChip from './BallChip';
 
 /** Home page card with the live score, and an alert for each of the last big moments. */
 export default function MatchCard({ match }: { match: Match }) {
-  const { balls, card, status } = useMatchFeed(match.id, match.runSince);
+  const { balls, card, status, offline } = useMatchFeed(match.id, match.runId, match.runSince);
   const last = balls.at(-1);
   const labels = overLabels(balls);
   const moments = balls.filter(isBigMoment).slice(-2).reverse();
@@ -20,7 +20,15 @@ export default function MatchCard({ match }: { match: Match }) {
           <h3 className="font-medium">
             {match.teamA} vs {match.teamB}
           </h3>
-          <span className="text-sm font-medium">{status === 'reconnecting' ? 'Reconnecting' : 'Live'}</span>
+          <span className="shrink-0 text-sm font-medium">
+            {offline
+              ? 'Offline'
+              : status === 'live'
+                ? 'Live'
+                : status === 'connecting'
+                  ? 'Connecting…'
+                  : 'Reconnecting…'}
+          </span>
         </div>
         {last ? (
           <dl className="mt-3 space-y-1">
@@ -35,7 +43,9 @@ export default function MatchCard({ match }: { match: Match }) {
             ))}
           </dl>
         ) : (
-          <p className="mt-3 text-sm text-neutral-300">Getting the live score…</p>
+          <p className="mt-3 text-sm text-neutral-300">
+            {offline ? 'No saved score on this device yet.' : 'Getting the live score…'}
+          </p>
         )}
         <p className="mt-3 text-sm font-medium underline underline-offset-4">Open match centre</p>
       </a>

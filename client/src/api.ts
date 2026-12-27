@@ -43,6 +43,18 @@ export interface ChatMessage {
   text: string;
   createdAt: string;
 }
+/**
+ * Recap of one finished innings. The list may hold the previous run's
+ * summaries until the current run's first innings ends.
+ */
+export interface InningsSummary {
+  runId: number;
+  innings: 1 | 2;
+  team: string;
+  headline: string;
+  highlights: [string, string, string];
+  source: 'ai' | 'template';
+}
 
 export class ApiError extends Error {
   constructor(
@@ -102,6 +114,8 @@ export const sendChat = (matchId: string, token: string, text: string) =>
   post<{ message: ChatMessage }>(`${matchPath(matchId)}/chat`, { text }, token).then((r) => r.message);
 export const askMatch = (matchId: string, question: string) =>
   post<{ answer: string }>(`${matchPath(matchId)}/ask`, { question }).then((r) => r.answer);
+export const getSummary = (matchId: string) =>
+  request<{ summaries: InningsSummary[] }>(`${matchPath(matchId)}/summary`).then((r) => r.summaries);
 
 const KEY = 'krikbuzz-session';
 

@@ -6,13 +6,14 @@ interface Props {
   error: string;
   onRetry: () => void;
   userId: number | null;
+  offline: boolean;
   onSend: (text: string) => Promise<void>;
   onLogin: () => void;
 }
 
 const time = new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit' });
 
-export default function ChatPanel({ messages, error, onRetry, userId, onSend, onLogin }: Props) {
+export default function ChatPanel({ messages, error, onRetry, userId, offline, onSend, onLogin }: Props) {
   const [text, setText] = useState('');
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState('');
@@ -27,7 +28,7 @@ export default function ChatPanel({ messages, error, onRetry, userId, onSend, on
 
   async function submit(event: FormEvent) {
     event.preventDefault();
-    if (!text.trim() || busy) return;
+    if (!text.trim() || busy || offline) return;
     setBusy(true);
     setProblem('');
     atBottom.current = true;
@@ -56,8 +57,13 @@ export default function ChatPanel({ messages, error, onRetry, userId, onSend, on
       >
         {error && !messages ? (
           <div role="alert">
-            <p>{error}</p>
-            <button type="button" onClick={onRetry} className="button button-main mt-4 px-6">
+            <p>{offline ? "You're offline — chat will work when connection returns." : error}</p>
+            <button
+              type="button"
+              onClick={onRetry}
+              disabled={offline}
+              className="button button-main mt-4 px-6"
+            >
               Try again
             </button>
           </div>
@@ -82,13 +88,18 @@ export default function ChatPanel({ messages, error, onRetry, userId, onSend, on
         )}
       </div>
       <div className="border-t border-white/10 p-3">
+        {offline && (
+          <p role="status" className="offline-note mb-3">
+            You're offline — chat will work when connection returns.
+          </p>
+        )}
         <div role="alert">
           {problem && (
             <p className="mb-3 rounded-lg bg-error-900 px-3 py-2 text-sm text-error-200">{problem}</p>
           )}
         </div>
         {userId === null ? (
-          <button type="button" onClick={onLogin} className="button button-main w-full">
+          <button type="button" onClick={onLogin} disabled={offline} className="button button-main w-full">
             Log in to chat
           </button>
         ) : (
@@ -103,7 +114,7 @@ export default function ChatPanel({ messages, error, onRetry, userId, onSend, on
               autoComplete="off"
               className="min-h-12 min-w-0 flex-1 rounded-lg border border-neutral-400 bg-neutral-950/70 px-3 text-base placeholder:text-neutral-300"
             />
-            <button type="submit" disabled={busy} className="button button-main px-5">
+            <button type="submit" disabled={busy || offline} className="button button-main px-5">
               Send
             </button>
           </form>
