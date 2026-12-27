@@ -118,6 +118,7 @@ describe('AI summary validation', () => {
     ['a player not in the facts', { ...good, highlights: [`${KABIR} top-scored with 29 runs from 8 balls.`, ...good.highlights.slice(1)] }],
     ['a famous name from nowhere', { ...good, highlights: ['Virat Kohli top-scored with 29 runs from 8 balls.', ...good.highlights.slice(1)] }],
     ['the other team', { ...good, headline: 'India finish on 35/2 against Australia.' }],
+    ['against itself', { ...good, headline: 'India finish on 35/2 against India.' }],
     ['a result that is not in the facts', { ...good, headline: 'India won the match with 35/2 here.' }],
     ['a fifty that never happened', { ...good, highlights: [`${AARAV} made a fifty from 8 balls here.`, ...good.highlights.slice(1)] }],
     ['only two highlights', { ...good, highlights: good.highlights.slice(0, 2) }],

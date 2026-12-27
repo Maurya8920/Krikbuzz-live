@@ -219,6 +219,9 @@ export function isValidAiSummary(
 
   const text = [headline, ...highlights].join('\n');
   if (/[{}<>]/.test(text) || INVENTED.test(text)) return false;
+  // The opponent is not in the facts, so "against <team>" is invented
+  // (live AI once wrote "India posts 164 for 3 ... against India").
+  if (/\bagainst\s+(india|australia)\b/i.test(text)) return false;
   if (!facts.result && RESULT_WORDS.test(text)) return false;
   // With a result, the claim still has to be that result, not its opposite.
   if (facts.result?.includes('tied') && /\b(won|wins|lost|loses|victory|defeat\w*)\b/i.test(text)) return false;
